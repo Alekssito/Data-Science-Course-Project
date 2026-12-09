@@ -1,3 +1,4 @@
 .env
 /data/thumbnails/**/*.jpg
 /data/thumbnails/**/*.tmp
+/data/medium
