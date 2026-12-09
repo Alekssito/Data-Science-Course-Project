@@ -107,7 +107,7 @@ class YouTubeClient:
                 time.sleep(wait)
                 continue
             raise ApiError(status, reason, message)
-        raise RuntimeError("unreachable")  # pragma: no cover
+        raise RuntimeError("unreachable") 
 
     @staticmethod
     def _parse_error(response: requests.Response) -> tuple[int, str, str]:
@@ -147,9 +147,14 @@ def _fetch_chart(client: YouTubeClient, region: str, category_id: str | None) ->
         try:
             data = client.get("videos", **params)
         except ApiError as exc:
-            if category_id is not None and not page_tokens and exc.reason == "videoChartNotFound":
-                log.debug("%s: no chart for category %s", region, category_id)
-                return []
+            if category_id is not None and not page_tokens:
+                if exc.reason == "videoChartNotFound":
+                    log.debug("%s: no chart for category %s", region, category_id)
+                    return []
+                if exc.status == 404 and exc.reason == "notFound":
+                    log.warning("%s: skipping category %s after HTTP 404", region, category_id)
+                    return []
+            log.error("%s: chart request failed for category %s", region, category_id or "ALL")
             raise
         items.extend(data.get("items", []))
         token = data.get("nextPageToken")
