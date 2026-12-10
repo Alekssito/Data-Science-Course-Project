@@ -16,8 +16,6 @@ Usage (from the project root)
     python -m src.thumbnails --candidates data/thumbnail_candidates.csv --per-group 200
 """
 
-from __future__ import annotations
-
 import argparse
 import csv
 import json

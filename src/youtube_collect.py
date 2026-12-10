@@ -15,8 +15,6 @@ Usage (from the project root):
     python -m src.youtube_collect                     # all default countries
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import logging
@@ -24,7 +22,7 @@ import os
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -168,7 +166,7 @@ def _fetch_chart(client: YouTubeClient, region: str, category_id: str | None) ->
 
 def collect_region(client: YouTubeClient, region: str, categories: dict[str, str]) -> list[dict]:
     """Collect the overall chart plus one chart per category, de-duplicated by video id."""
-    collected_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    collected_at = datetime.now(UTC).isoformat(timespec="seconds")
     seen: dict[str, dict] = {}
     for category_id in [None, *categories]:
         for item in _fetch_chart(client, region, category_id):
@@ -261,7 +259,7 @@ def collect_all(
             meta = {
                 "region": region,
                 "n_videos": len(items),
-                "collected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "collected_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "parts": VIDEO_PARTS,
                 "n_categories_tried": len(categories),
             }
