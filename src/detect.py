@@ -15,6 +15,7 @@ Usage (from the project root)
     python -m pip install --upgrade "sentence-transformers[image]" pillow huggingface_hub
     python -m src.detect --limit 20          # quick test first
     python -m src.detect                     # everything
+    python -m src.detect --crops 1           # everything faster but lower accuracy
 """
 
 import argparse
