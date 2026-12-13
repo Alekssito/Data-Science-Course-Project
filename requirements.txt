@@ -1,0 +1,22 @@
+# Notebook and analysis (Python 3.14)
+ipykernel==7.4.0
+ipython==9.17.1
+jupyterlab==4.6.5
+lingua-language-detector==2.2.0
+matplotlib==3.11.2
+numpy==2.5.3
+pandas==3.1.0
+pillow==12.3.0
+scipy==1.18.1
+statsmodels==0.15.0
+
+# YouTube collection and thumbnail downloads
+python-dotenv==1.2.4
+requests==2.34.2
+
+# Smaug model and image inference runtime
+huggingface-hub==2.6.0
+sentence-transformers[image]==6.3.0
+torch==2.15.0
+torchvision==0.29.2
+transformers==5.27.0
