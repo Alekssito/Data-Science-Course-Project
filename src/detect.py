@@ -51,8 +51,10 @@ def load_detector(model_id: str = MODEL_ID) -> Detector:
 
     from huggingface_hub import snapshot_download
 
+    # Pin the default revision so reruns use the same code and model weights.
     revision = MODEL_REVISION if model_id == MODEL_ID else None
     path = Path(snapshot_download(model_id, revision=revision))
+
     spec = spec_from_file_location("smaug_image_detect", path / "smaug_image_detect.py")
     if spec is None or spec.loader is None:
         raise ImportError(f"Could not load Smaug's Python module from {path}.")
@@ -62,14 +64,19 @@ def load_detector(model_id: str = MODEL_ID) -> Detector:
 
 
 def read_manifest(manifest: Path) -> list[ManifestImage]:
-    """Read and validate the images listed by the thumbnail downloader."""
+    """Read one row per video and resolve relative paths from the manifest directory.
+
+    Duplicate rows are allowed when they point to the same image and group.
+    """
     manifest = Path(manifest)
     base = manifest.parent.resolve()
     images: dict[str, ManifestImage] = {}
+
     with manifest.open(newline="", encoding="utf-8-sig") as source:
         reader = csv.DictReader(source, strict=True)
         if not {"video_id", "group", "path"}.issubset(reader.fieldnames or []):
             raise ValueError(f"{manifest} must have video_id, group, and path columns.")
+
         for row in reader:
             video_id, group, path = (
                 (row[key] or "").strip() for key in ("video_id", "group", "path")
@@ -78,9 +85,12 @@ def read_manifest(manifest: Path) -> list[ManifestImage]:
                 raise ValueError(
                     f"{manifest}, line {reader.line_num}: missing video_id, group or path."
                 )
+
             image = ManifestImage(video_id, group, (base / path).resolve())
             if images.setdefault(video_id, image) != image:
-                raise ValueError(f"{manifest}, line {reader.line_num}: conflicting rows for {video_id}.")
+                raise ValueError(
+                    f"{manifest}, line {reader.line_num}: conflicting rows for {video_id}."
+                )
     return list(images.values())
 
 
@@ -95,18 +105,24 @@ def _checked_score(value: float | str) -> float:
 
 
 def read_scores(scores: Path) -> dict[str, dict[str, str]]:
-    """Read the most recent saved row for each video."""
+    """Read the last saved row for each video.
+
+    Older CSVs may lack the image hash or model settings. Return empty values
+    for missing fields so the cache check can decide whether to reuse the row.
+    """
     cached: dict[str, dict[str, str]] = {}
     try:
         source = Path(scores).open(newline="", encoding="utf-8-sig")
     except FileNotFoundError:
         return cached
+
     with source:
         reader = csv.DictReader(source, strict=True)
         if reader.fieldnames is None:
             return cached
         if not set(SCORE_COLUMNS).issubset(reader.fieldnames):
             raise ValueError(f"{scores} must have video_id, group, score, and model columns.")
+
         for row in reader:
             if not all(row[column] for column in SCORE_COLUMNS):
                 raise ValueError(f"{scores}, line {reader.line_num}: incomplete score row.")
@@ -146,7 +162,11 @@ def score_manifest(
     *,
     crops: int = DEFAULT_CROPS,
 ) -> int:
-    """Score images missing from the current cache. Return the number newly scored."""
+    """Score images missing from the current cache and return the new score count.
+
+    ``limit`` caps new scores. Save progress after each ``chunk_size`` group
+    of images. The detector processes up to ``batch_size`` images at a time.
+    """
     if chunk_size < 1 or batch_size < 1:
         raise ValueError("Chunk size and batch size must be at least 1.")
     if crops not in (1, 3):
@@ -161,16 +181,20 @@ def score_manifest(
         raise ValueError("The manifest and score file must be different files.")
     images = read_manifest(manifest)
     previous = read_scores(scores)
+
     settings = {
         "model": model_name,
         "model_revision": MODEL_REVISION if model_name == MODEL_ID else "",
         "crops": str(crops),
     }
+
     current: dict[str, dict[str, str]] = {}
     todo: list[tuple[ManifestImage, str]] = []
     for image in images:
+        # A video ID can stay the same when its thumbnail changes. Check the file bytes.
         with image.path.open("rb") as source:
             digest = file_digest(source, "sha256").hexdigest()
+
         cached = previous.get(image.video_id)
         if (
             cached is not None
@@ -184,6 +208,7 @@ def score_manifest(
     todo = todo[:limit]
     log.info("%d matching scores cached, %d images to score", len(current), len(todo))
     if not todo:
+        # The manifest may have removed videos or changed their groups.
         if current != previous:
             _write_scores(scores, current.values())
         return 0
@@ -199,6 +224,7 @@ def score_manifest(
         values = detector(paths, batch_size=batch_size, crops=crops)
         if len(values) != len(chunk):
             raise RuntimeError("Detector returned a different number of scores than images.")
+
         for (image, digest), value in zip(chunk, values):
             current[image.video_id] = {
                 "video_id": image.video_id,
@@ -207,6 +233,7 @@ def score_manifest(
                 "image_sha256": digest,
                 **settings,
             }
+
         _write_scores(scores, current.values())
         processed += len(chunk)
         log.info("Scored %d/%d new images", processed, len(todo))
